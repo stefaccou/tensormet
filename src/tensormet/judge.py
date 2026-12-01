@@ -432,13 +432,14 @@ class DimConsistencyJudge:
                 i: [vocab_list[j] for j in order[:self.num_dim_words, i]]
                 for i in range(rank)
             }
-            bottom_50_percents = {
-                i: {vocab_list[j] for j in order[n_bottom:, i]}
-                for i in range(rank)
-            }
-            top_10_percent_of_some_dimension_words = {
-                vocab_list[j] for j in order[:n_top, :].ravel()
-            }
+            # Word ids instead of string sets: O(N) numpy work per dimension, which
+            # matters for large vocabularies (0_tests/2026-12-01-test_judge_tealeaves_fast).
+            in_top_10_percent = np.zeros(n_words, dtype=bool)   # of some dimension
+            in_top_10_percent[order[:n_top, :].ravel()] = True
+            # Alphabetical position of each word: a pool ordered by it equals
+            # sorted() over the strings, so rng.choice picks the same intruder.
+            alpha = np.empty(n_words, dtype=np.int64)
+            alpha[sorted(range(n_words), key=lambda j: vocab_list[j])] = np.arange(n_words)
 
             # # Reference implementation: one full topk per dimension.
             # top_10_percent_of_some_dimension_words = set()
@@ -452,7 +453,7 @@ class DimConsistencyJudge:
             #     top_10_percent_of_some_dimension_words.update(scored_list[:n_top])
 
             if verbose:
-                print(f"{len(top_10_percent_of_some_dimension_words)} candidate "
+                print(f"{int(in_top_10_percent.sum())} candidate "
                       f"intruder words to choose from")
 
             for i in range(rank):
@@ -460,19 +461,18 @@ class DimConsistencyJudge:
                 if self.diversity_aware:
                     all_dim_words.update(words)
 
-                # Intersection, not union: salient elsewhere, weak here.
-                # sorted() because set order over strings varies with PYTHONHASHSEED,
-                # which would break seed reproducibility across processes.
-                pool = sorted(
-                    bottom_50_percents[i] & top_10_percent_of_some_dimension_words
-                )
-                if not pool:
+                # Intersection, not union: salient elsewhere, weak here. Alphabetical
+                # order keeps the draw reproducible across processes.
+                bottom_half = order[n_bottom:, i]
+                pool = bottom_half[in_top_10_percent[bottom_half]]
+                pool = pool[np.argsort(alpha[pool])]
+                if len(pool) == 0:
                     raise ValueError(
                         f"No teaLeaves intruder available for dimension {i} of role "
                         f"{role!r}: no word is both in this dimension's bottom half "
                         f"and in the top 10% of another dimension."
                     )
-                random_word = rng.choice(pool)
+                random_word = vocab_list[rng.choice(pool)]
 
                 candidates = words + [random_word]
                 rng.shuffle(candidates)
