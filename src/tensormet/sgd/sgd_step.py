@@ -54,7 +54,7 @@ def resolve_micro_batch(
     micro_batch: Optional[int] = None,
     dtype: torch.dtype = torch.float32,
     budget: int = 1 << 26,
-    ceiling_bytes: int = 2 << 30,
+    ceiling_bytes: Optional[int] = None,  # was 2 << 30; None = no check (disabled 2026-11-30)
     *,
     width: Optional[int] = None,
 ) -> int:
@@ -63,8 +63,8 @@ def resolve_micro_batch(
     The sampled loss is a sum over entries, so splitting a batch and
     accumulating the gradients is exact. ``micro_batch=None`` derives the value
     from the per-entry ``width`` (None: Tucker's, from the rank). An explicit
-    value is checked against ``ceiling_bytes``, so an over-large request fails
-    with a message naming the knob instead of a CUDA OOM.
+    value is checked against ``ceiling_bytes`` if given, so an over-large
+    request fails with a message naming the knob instead of a CUDA OOM.
     """
     batch_size = int(batch_size)
     if batch_size < 1:
@@ -80,7 +80,7 @@ def resolve_micro_batch(
         raise ValueError(f"sgd_micro_batch must be >= 1, got {micro_batch}")
     mb = min(mb, batch_size)
     projected = inter * mb * itemsize
-    if projected > ceiling_bytes:
+    if ceiling_bytes is not None and projected > ceiling_bytes:
         raise ValueError(
             f"An SGD forward pass at micro_batch={mb} and rank={tuple(rank)} would "
             f"allocate a {projected / 2**30:.1f} GiB intermediate "

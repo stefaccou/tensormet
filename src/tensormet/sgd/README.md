@@ -138,9 +138,9 @@ are skewed enough for that to win.
 Consequently **micro-batching is now a no-op up to about order 4 / rank 200**:
 the rank-derived `--sgd-micro-batch` returns the whole batch there. It still
 binds at order 5+, where the intermediate genuinely cannot be brought down, and
-the chunk floor of 64 means you should set the knob yourself in that regime. An
-explicit setting that would exceed 2 GiB is still refused by name rather than
-becoming a CUDA OOM.
+the chunk floor of 64 means you should set the knob yourself in that regime. The
+2 GiB check on an explicit setting is disabled since 2026-11-30 (it ignored the
+GPU's actual memory); an over-large setting now ends in a CUDA OOM.
 
 **The parametrization is evaluated once per step.** `model.core` is a softplus
 over the whole core — 400 MB of traffic at order 4 / rank 100 — so reading it
