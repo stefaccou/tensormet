@@ -150,6 +150,7 @@ class TuckerDecomposition:
                        solver: str="mu",
                        decomposition: Optional[str]=None,
                        tt_rank: Optional[int]=None,
+                       silent=False,
                           ) -> "TuckerDecomposition":
 
         """Loads a precomputed tucker decomposition from disk.
@@ -281,7 +282,7 @@ class TuckerDecomposition:
         (core, factors) = torch_or_pickle_load(decomp_path, map_location=map_location)
         # if there is a "runs.jsonl" file in the decomposition folder, print the record for this tensor
         runs_path = os.path.join(os.path.dirname(decomp_path), "runs.jsonl")
-        if os.path.exists(runs_path):
+        if os.path.exists(runs_path) and not silent:
             with open(runs_path, "r") as f:
                 for line in f:
                     run_info = json.loads(line)
@@ -620,10 +621,11 @@ class TuckerDecomposition:
             top_k = len(latent)
         scores, dims = torch.topk(latent, top_k)
         if return_words:
-            # variant in which we return the representative word as well
-            top_scores = [
-                (int(dim), float(score), self.get_top_words_for_dimension(role, dim, 1)[0][0]) for dim, score in zip(dims, scores)
-            ]
+            # True: add the top word per dimension; int k: add a list of the top k words
+            top_scores = []
+            for dim, score in zip(dims, scores):
+                words = [w for w, _ in self.get_top_words_for_dimension(role, dim, int(return_words))]
+                top_scores.append((int(dim), float(score), words[0] if return_words is True else words))
         else:
             top_scores = [
                 (int(dim), float(score)) for dim, score in zip(dims, scores)

@@ -235,7 +235,7 @@ def evaluate_semantics(run, vocab, sample_sentences):
     if run.simlex_pairs is not None:
         try:
             simlex_out = evaluate_simlex(run.simlex_pairs, simlex_vectors(decomp, roles),
-                                         verbose=cfg.train.verbose)
+                                         verbose=True)
             if isinstance(sem_out, dict) and isinstance(simlex_out, dict):
                 scores = simlex_out.get("ALL", {})
                 flat = {}
@@ -313,8 +313,7 @@ def reconstruction_check(run, iteration, rel_err, seconds):
         improvement = abs(float(run.last_err - rel_err))
         if improvement < tc.tol:
             run.no_rec_improve += 1
-            if tc.verbose:
-                print(f"No significant change: {run.no_rec_improve}/{tc.patience} (Δ={improvement:.3e})")
+            print(f"No significant change: {run.no_rec_improve}/{tc.patience} (Δ={improvement:.3e})")
             if run.no_rec_improve >= tc.patience:
                 if tc.verbose:
                     notify_discord(
@@ -377,8 +376,7 @@ def semantic_check(run, iteration, vocab, sample_sentences):
         run.best_state = solver.snapshot()
         run.best_iteration = iteration
         run.best_is_stand_in = False
-        if tc.verbose:
-            print("New best semantic score; saving current best core and factors.")
+        print("New best semantic score; saving current best core and factors.")
         if ev.save_intermediate:
             # Host arrays (like checkpoints): judge_eval / inspect_tucker later load
             # this file on CPU.
@@ -389,8 +387,7 @@ def semantic_check(run, iteration, vocab, sample_sentences):
 
     if diff < tc.tol:
         run.sem_no_improve += 1
-        if tc.verbose:
-            print(f"\tNo semantic improvement: {run.sem_no_improve}/{tc.patience} (Δ={diff:.3e})")
+        print(f"\tNo semantic improvement: {run.sem_no_improve}/{tc.patience} (Δ={diff:.3e})")
         if run.sem_no_improve >= tc.patience:
             if tc.verbose:
                 notify_discord(
@@ -534,6 +531,8 @@ def run_loop(solver, cfg, rank, resume, thread_budget, vocab, sample_sentences):
               fitness_scores=resume.get("fitness_scores", []),
               best_score=resume.get("best_sem_score", 0.0))
     run.last_err = run.rec_errors[-1] if run.rec_errors else None  # for the early-stop diff
+    # Without semantic checks there is no best state: the run returns its final state, resumed or not.
+    semantic_checks = sample_sentences is not None and vocab is not None and ev.sem_check_every > 0
     best = resume.get("best_tensor")
     if best is not None:
         # The old run's best-semantic model file (get_resume_state checked that its
@@ -542,12 +541,13 @@ def run_loop(solver, cfg, rank, resume, thread_budget, vocab, sample_sentences):
         run.best_state = (_as_host(core), [_as_host(f) for f in factors])
         run.best_iteration = resume["best_iteration"] - 1
     else:
-        if start_iteration > 0:
+        stand_in = start_iteration > 0 and semantic_checks
+        if stand_in:
             print("Resume: the old run left no best-state record; the checkpoint stands in as "
                   "the best state until semantics improve.")
         run.best_state = solver.snapshot()
-        run.best_iteration = start_iteration - 1 if start_iteration > 0 else None
-        run.best_is_stand_in = start_iteration > 0
+        run.best_iteration = start_iteration - 1 if stand_in else None
+        run.best_is_stand_in = stand_in
     if start_iteration > 0 and run.fitness_scores:
         run.sem_no_improve = replay_sem_patience(run.fitness_scores, run.sem_primary_key, tc.tol)
         print(f"Resume: semantic patience restored at {run.sem_no_improve}/{tc.patience}.")
@@ -587,8 +587,7 @@ def run_loop(solver, cfg, rank, resume, thread_budget, vocab, sample_sentences):
 
             if log_step and reconstruction_check(run, iteration, rel_err, iter_seconds[-1]):
                 break
-            if (sample_sentences is not None and vocab is not None and ev.sem_check_every > 0
-                    and (iteration + 1) % ev.sem_check_every == 0
+            if (semantic_checks and (iteration + 1) % ev.sem_check_every == 0
                     and semantic_check(run, iteration, vocab, sample_sentences)):
                 break
             if tc.checkpoint_saving_steps and (iteration + 1) % tc.checkpoint_saving_steps == 0:
@@ -612,7 +611,9 @@ def run_loop(solver, cfg, rank, resume, thread_budget, vocab, sample_sentences):
     final_error = solver.final_error(run.rec_errors)
 
     last_iteration = iteration + 1  # iterations run (like checkpoint names)
-    if run.best_iteration is not None:
+    # A best state loaded from an earlier segment with checks does not count in a run without them.
+    use_best = semantic_checks and run.best_iteration is not None
+    if use_best:
         model = solver.container(run.best_state, host=False)
         iteration = run.best_iteration
     else:
@@ -625,9 +626,9 @@ def run_loop(solver, cfg, rank, resume, thread_budget, vocab, sample_sentences):
         "iterations": iteration + 1,  # the returned state's iteration (kept for old readers)
         # explicit: the best-semantic state returned (None: no check improved, the final
         # state is returned) and how far the loop got
-        "best_iteration": None if run.best_iteration is None else run.best_iteration + 1,
-        "best_sem_score": (None if run.best_iteration is None or run.best_is_stand_in
-                           else float(run.best_score)),
+        "best_iteration": run.best_iteration + 1 if use_best else None,
+        "best_sem_score": (float(run.best_score) if use_best and not run.best_is_stand_in
+                           else None),
         "last_iteration": last_iteration,
         "final_error": final_error,
         "decomp_seconds": decomp_seconds,
