@@ -23,6 +23,7 @@ kwargs, ε-clipping against zero-locking.
 from __future__ import annotations
 
 import math
+import os
 
 import numpy as np
 import tensorly as tl
@@ -41,8 +42,9 @@ cp, cpx_sparse = make_lazy_cupy_pair()
 # Helpers
 # ---------------------------------------------------------------------------
 
-# Ceiling on the largest single allocation a batch may make.
-MAX_BATCH_ALLOC_BYTES = 1 << 30
+# Ceiling on the largest single allocation a batch may make (GB from
+# TENSORMET_TT_MAX_ALLOC_GB, default 1: raise it on large-memory GPUs).
+MAX_BATCH_ALLOC_BYTES = int(float(os.environ.get("TENSORMET_TT_MAX_ALLOC_GB", "1")) * (1 << 30))
 
 # Floor for the OOM back-off.
 MIN_BATCH_NNZ = 256
