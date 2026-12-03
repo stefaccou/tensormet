@@ -128,6 +128,21 @@ def _parse_cols_to_build(s: str) -> Tuple[str, ...]:
         raise argparse.ArgumentTypeError("Invalid cols_to_build specification.")
     return cols
 
+def _ngram_cols(vectors_dir: Path) -> Tuple[str, ...]:
+    """Columns w1..wN of an n-gram vectors folder, read from its first parquet file."""
+    import re
+    import pyarrow.parquet as pq
+
+    files = sorted(Path(vectors_dir).glob("*.parquet"))
+    if not files:
+        raise FileNotFoundError(f"--cols-to-build ngram: no parquet files in {vectors_dir}")
+    nums = sorted(int(m.group(1)) for name in pq.read_schema(files[0]).names
+                  if (m := re.fullmatch(r"w(\d+)", name)))
+    if not nums:
+        raise ValueError(f"--cols-to-build ngram: no w<number> columns in {files[0]}")
+    return tuple(f"w{i}" for i in nums)
+
+
 def _none_if_missing(value, sentinel=None):
     # Helper: treat argparse's default sentinel as missing -> return None
     return None if value is sentinel else value
@@ -815,7 +830,8 @@ def parse_population_run_config(argv: Optional[List[str]] = None) -> PopulationR
         type=_parse_cols_to_build,
         dest="cols_to_build",
         default=None,
-        help='Comma-separated column names, e.g. --cols-to-build root,nsubj,obj or frame_name,target,arg1,arg2',
+        help='Comma-separated column names, e.g. --cols-to-build root,nsubj,obj or frame_name,target,arg1,arg2. '
+             '"ngram" = all w1..wN columns of the dataset.',
     )
     parser.add_argument(
         "--shared-factors",
@@ -868,6 +884,11 @@ def parse_population_run_config(argv: Optional[List[str]] = None) -> PopulationR
     # If only asymmetric or min_count variants were specified, don't pull in the default uniform top_ks.
     if (d.get("top_ks_asymmetric") is not None or d.get("min_count") is not None) and d.get("top_ks") is None:
         d["top_ks"] = ()
+
+    # "ngram" -> w1..wN of the dataset; before "all" below, which counts columns.
+    if d.get("cols_to_build") == ("ngram",):
+        paths = {f: d[f] for f in ("dataset", "data_dir", "vectors_dir_override") if d.get(f) is not None}
+        d["cols_to_build"] = _ngram_cols(replace(default_exp, **paths).vectors_dir())
 
     if d.get("shared_factors") is False:
         d["shared_factors"] = None  # the config default is already None
