@@ -54,12 +54,6 @@ def check_run_config(cfg, tensor):
     if e.tt_core_init != "random" and e.decomposition not in ("tt", "utt"):
         raise ValueError(f"--tt-core-init {e.tt_core_init} needs decomposition 'tt' or "
                          f"'utt'; got {e.decomposition!r}")
-    if e.tt_log_chain and (e.decomposition != "tt" or sgd):
-        raise ValueError(f"--tt-log-chain needs decomposition 'tt' and solver 'mu'; got "
-                         f"{e.decomposition!r} / {e.solver!r}")
-    if e.sgd_log_loss and (not sgd or e.divergence != "kl" or e.decomposition not in ("tt", "utt")):
-        raise ValueError(f"--sgd-log-loss needs solver 'sgd', divergence 'kl' and decomposition "
-                         f"'tt' or 'utt'; got {e.solver!r} / {e.divergence!r} / {e.decomposition!r}")
     if e.svd_fill < 0 or (e.svd_fill and e.init != "svd_stream"):
         raise ValueError(f"--svd-fill {e.svd_fill} needs a value >= 0 and --init svd_stream; "
                          f"got init {e.init!r}")
@@ -416,11 +410,18 @@ def save_checkpoint(run, iteration, before_mirror=None):
     """Write checkpoint ``iteration + 1`` and mirror it (HPC mode: to GPFS, so a
     walltime kill stays resumable). ``before_mirror`` runs in between, for files
     the mirror should pick up as well. Returns the checkpoint path."""
+    from tensormet.experimental.compact_save import save_atomic, slim_older_checkpoints
     path = run.paths["checkpoint_dir"] / f"{iteration + 1}.pt"
-    torch.save(run.solver.checkpoint(iteration), path)
+    # Atomic: a cut-off write never becomes the newest (resumable) checkpoint.
+    save_atomic(run.solver.checkpoint(iteration), path)
     if before_mirror is not None:
         before_mirror()
     mirror_checkpoint(run.paths, run.mirror_paths, path.name)
+    if run.cfg.exp.solver == "sgd":
+        # Only the newest checkpoint needs the optimizer state to resume.
+        slim_older_checkpoints(run.paths["checkpoint_dir"])
+        if run.mirror_paths is not None:
+            slim_older_checkpoints(run.mirror_paths["checkpoint_dir"])
     return path
 
 

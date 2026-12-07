@@ -365,16 +365,22 @@ class MUSolver:
         return self.core, self.factors
 
     def snapshot(self):
+        from tensormet.experimental.compact_save import once_per_object
         core = ([C.copy() for C in self.core] if self.family.list_core
                 else self.core.copy())
-        return core, [f.copy() for f in self.factors]
+        # Tied modes stay one array, so saving the snapshot writes it once.
+        return core, once_per_object(lambda f: f.copy(), self.factors)
 
     def container(self, state, host=True):
-        """The model object for ``state``. Saved files hold host arrays; the model
+        """The model object for ``state``. Saved files hold host arrays (TT/utt:
+        CPU torch tensors, which torch.save writes smaller than numpy); the model
         a run returns keeps whatever the state holds (launch.py converts)."""
+        from tensormet.experimental.compact_save import host_torch_once, once_per_object
         core, factors = state
-        if host:
-            core, factors = _as_host(core), [_as_host(f) for f in factors]
+        if host and self.family.list_core:
+            core, factors = host_torch_once(core), host_torch_once(factors)
+        elif host:
+            core, factors = _as_host(core), once_per_object(_as_host, factors)
         return self.family.container(core, factors)
 
     def checkpoint(self, iteration):
@@ -470,7 +476,7 @@ class SGDSolver:
             micro_batch=e.sgd_micro_batch, eval_sample=e.sgd_eval_sample,
             resume_payload=payload, decomposition=e.decomposition, tt_rank=e.tt_rank,
             regauge_every=e.sgd_regauge_every, lr_schedule=schedule_settings(e),
-            log_loss=e.sgd_log_loss,
+            log_loss=e.log_space,
         )
         # Construction is the last silent stretch before the loop announces
         # itself, and on the sharded path it is where the collective gets
@@ -509,15 +515,18 @@ class SGDSolver:
 
     def container(self, state, host=True):
         """Saved / returned model from host snapshots. TT/utt: a plain (cores,
-        factors) tuple of numpy arrays. Tucker: tensorly validates the container
+        factors) tuple, CPU torch tensors when saved (host) and numpy arrays when
+        returned. Tucker: tensorly validates the container
         against the ACTIVE backend ("pytorch" here, whose ndim() rejects numpy),
         so wrap the snapshots in CPU torch tensors (zero-copy, loads fine on CPU)."""
+        from tensormet.experimental.compact_save import host_torch_once
         core, factors = state
+        # One tensor per distinct array: tied modes are saved once.
+        if self.family.list_core and not host:
+            return self.family.container(list(core), list(factors))
         if self.family.list_core:
-            return self.family.container([np.asarray(C) for C in core],
-                                         [np.asarray(f) for f in factors])
-        return self.family.container(torch.as_tensor(core),
-                                     [torch.as_tensor(f) for f in factors])
+            return self.family.container(host_torch_once(core), host_torch_once(factors))
+        return self.family.container(torch.as_tensor(core), host_torch_once(factors))
 
     def checkpoint(self, iteration):
         """Dict payload: (core, factors) views for tooling that peeks, plus raw

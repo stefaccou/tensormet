@@ -199,8 +199,9 @@ class SGDTuckerModel(SGDModelBase):
     def materialize(self) -> Tuple[np.ndarray, List[np.ndarray]]:
         """Detached CPU numpy (core, factors) — TuckerDecomposition-ready."""
         with torch.no_grad():
-            core = self.core.detach().cpu().numpy()
-            factors = [self.factor(m).detach().cpu().numpy() for m in range(self.order)]
-        return core, factors
+            from tensormet.experimental.compact_save import host_numpy_once
+            core, factors = self.nonneg_views()
+            # Tied modes stay one array (saved once).
+            return core.detach().cpu().numpy(), host_numpy_once(factors)
 
 

@@ -134,10 +134,10 @@ def _entry_terms(x, x_hat, divergence, masked, eps=_EPS):
 
 
 def _model_terms(model, core, factors, indices, x, divergence, masked, eps):
-    """Per-entry terms of the entries ``indices``. With ``model.log_loss`` (EXPERIMENTAL,
-    --sgd-log-loss) from log x̂ with MU's relative floor, experimental/sgd_log_loss.py."""
+    """Per-entry terms of the entries ``indices``. With ``model.log_loss``, from log x̂
+    (sgd_log_loss.py)."""
     if getattr(model, "log_loss", False):
-        from tensormet.experimental.sgd_log_loss import log_entry_terms
+        from tensormet.sgd.sgd_log_loss import log_entry_terms
         return log_entry_terms(model, core, factors, indices, x, masked, eps)
     return _entry_terms(x, model.predict_from(core, factors, indices), divergence, masked, eps)
 

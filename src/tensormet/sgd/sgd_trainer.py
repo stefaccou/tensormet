@@ -103,8 +103,12 @@ def checkpoint_payload(model, opt, iteration: int) -> dict:
     """Resumable checkpoint. ``core``/``factors`` are the non-negative views
     (host numpy) for CPU-only tooling; ``raw_state_dict``/``optim_state`` hold
     the trainable state (host tensors)."""
+    from tensormet.experimental.compact_save import host_torch_once
     core, factors = model.materialize()
-    raw_state = {k: v.detach().cpu() for k, v in model.state_dict().items()}
+    # Torch tensors: torch.save writes numpy arrays ~1.37x larger.
+    core = host_torch_once(core) if isinstance(core, list) else torch.from_numpy(core)
+    factors = host_torch_once(factors)
+    raw_state ={k: v.detach().cpu() for k, v in model.state_dict().items()}
     optim_state = opt.state_dict()
     optim_state["state"] = {
         k: {kk: (vv.detach().cpu() if isinstance(vv, torch.Tensor) else vv)
@@ -126,6 +130,11 @@ def check_sgd_payload(payload: dict) -> None:
         raise ValueError(
             "checkpoint payload is not an SGD checkpoint; refusing to load "
             f"(got solver={payload.get('solver')!r})."
+        )
+    if payload.get("slim"):
+        raise ValueError(
+            "this SGD checkpoint is slim: its optimizer state was dropped because a "
+            "newer checkpoint exists. Resume from the newest checkpoint instead."
         )
 
 
@@ -201,8 +210,7 @@ class SGDTrainer:
             for dev in self.devices
         ]
         if log_loss:
-            # EXPERIMENTAL (--sgd-log-loss): KL terms from log x̂ with MU's relative floor,
-            # in the step and in every error (sgd_step._model_terms).
+            # KL terms from log x̂, in the step and in every error (sgd_step._model_terms).
             if divergence != "kl" or not hasattr(self._models[0], "log_predict_from"):
                 raise ValueError("log_loss needs divergence 'kl' and decomposition 'tt' or 'utt'.")
             for m in self._models:

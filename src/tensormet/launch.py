@@ -387,7 +387,9 @@ def launch_nnt_decomposition(cfg):
         errors = tucker_decomp_info["errors"]
         fitness_scores = tucker_decomp_info["fitness_scores"]
 
-        factors_t = [tl.tensor(_as_host(f)) for f in factors]
+        from tensormet.experimental.compact_save import once_per_object
+        # Tied modes stay one tensor, so the file holds a shared factor once.
+        factors_t = once_per_object(lambda f: tl.tensor(_as_host(f)), factors)
         _decomposition = getattr(cfg.exp, "decomposition", "tucker")
         if _decomposition in ("tt", "utt"):
             # Tucker-TT hybrid: `core` is the list of TT cores ([C, α, ω] for the

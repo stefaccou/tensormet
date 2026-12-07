@@ -180,8 +180,8 @@ class SGDTTModel(SGDModelBase):
         return chain_values(cores, rows, torch)
 
     def log_predict_from(self, cores, factors, indices: torch.Tensor) -> torch.Tensor:
-        """log x̂ (float64) at ``indices``, rescaled chain (EXPERIMENTAL, --sgd-log-loss)."""
-        from tensormet.experimental.sgd_log_loss import log_chain_values
+        """log x̂ (float64) at ``indices``, rescaled chain (sgd_log_loss.py)."""
+        from tensormet.sgd.sgd_log_loss import log_chain_values
         return log_chain_values(cores, [factors[m][indices[m]] for m in range(self.order)])
 
     @staticmethod
@@ -247,9 +247,10 @@ class SGDTTModel(SGDModelBase):
     def materialize(self) -> Tuple[List[np.ndarray], List[np.ndarray]]:
         """Detached CPU numpy ``(tt_cores, factors)`` — the MU TT artifact format."""
         with torch.no_grad():
+            from tensormet.experimental.compact_save import host_numpy_once
             cores, factors = self.nonneg_views()
-            return ([C.detach().cpu().numpy() for C in cores],
-                    [f.detach().cpu().numpy() for f in factors])
+            # Tied modes stay one array (saved once).
+            return ([C.detach().cpu().numpy() for C in cores], host_numpy_once(factors))
 
 
 __all__ = ["SGDTTModel", "chain_entry_width", "sq_norm"]

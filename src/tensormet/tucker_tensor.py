@@ -99,6 +99,23 @@ def find_vocab_path(base, order, dims, shared_factors) -> str:
             return path
     raise FileNotFoundError("Missing vocab file. Checked:\n  " + "\n  ".join(candidates))
 
+
+def resolve_dims(dims, base):
+    """dims as given, or for "mc<N>" the vocabulary size the population recorded for
+    --min-count N (populated/min_count_ks.json), as --dim mc<N> does in parsing.py."""
+    if not (isinstance(dims, str) and dims.startswith("mc") and dims[2:].isdigit()):
+        return dims
+    path = os.path.join(base, "populated", "min_count_ks.json")
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"dims={dims!r}: {path} not found")
+    with open(path) as f:
+        ks = json.load(f)
+    if dims[2:] not in ks:
+        raise FileNotFoundError(f"dims={dims!r}: no min-count {dims[2:]} entry in {path}")
+    k = ks[dims[2:]]
+    return k if isinstance(k, int) else (k[0] if len(set(k)) == 1 else tuple(k))
+
+
 class TuckerDecomposition:
     """Encapsulating the tucker decomposition (core and factors) and the vocabulary,
     providing methods for scoring, slicing, visualisation, etc."""
@@ -137,7 +154,7 @@ class TuckerDecomposition:
                        dataset: str="4-gram-raw-bos-eos-fineweb-en_1B",
                        method: str="scSoftPlus",
                        divergence: str="kl",
-                       dims: "int | tuple[int, ...]"=10000,
+                       dims: "int | tuple[int, ...] | str"=10000,
                        rank: int=100,
                        order: Optional[int]=None,
                        iterations: int|None=None,
@@ -158,7 +175,8 @@ class TuckerDecomposition:
                 dataset (str): name of the dataset
                 method (str): method used to compute the decomposition
                     - one of "counting", "sc", "sii"
-                dims (int): dimensionality of the original tensor modes (vocab size)
+                dims (int | str): vocab size of the tensor modes, or "mc<N>" (the size
+                    population recorded for --min-count N)
                 rank (int): rank of the decomposition
                 iterations (int): number of iterations used to compute the decomposition
                 map_location (str): device to map the loaded tensors to
@@ -194,6 +212,7 @@ class TuckerDecomposition:
             tt_rank = 100  # matches ExperimentConfig.tt_rank
         base = os.path.join(DATA_DIR, "tensors", dataset)
         base = readonly_dispatch(base, tier1)
+        dims = resolve_dims(dims, base)
 
         suffix = ""
         parsed_shared = resolve_shared_factors(shared_factors, order)
@@ -1138,7 +1157,7 @@ class SparseTupleTensor:
             dataset: str = "fineweb-en",
             method: str = "siiSoftPlus",
             order: Optional[int] = None,
-            dims: "int | tuple[int, ...]" = 1000,
+            dims: "int | tuple[int, ...] | str" = 1000,
             map_location: str = "cpu",
             tier1: bool = False,
             shared_factors: bool|set|str=False,
@@ -1162,6 +1181,7 @@ class SparseTupleTensor:
 
         base = os.path.join(DATA_DIR, "tensors", dataset)
         base = readonly_dispatch(base, tier1)
+        dims = resolve_dims(dims, base)
 
         shared_factors = resolve_shared_factors(shared_factors, order)
 

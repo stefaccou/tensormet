@@ -98,7 +98,7 @@ def _tt_initialize(tensor, shape, rank, modes, cfg, thread_budget):
 
 def _tt_set_log_chain(cfg):
     from tensormet.tt_hybrid.tt_ops import set_log_chain
-    set_log_chain(cfg.exp.tt_log_chain, cfg.exp.epsilon)
+    set_log_chain(cfg.exp.log_space, cfg.exp.epsilon)
 
 
 def _tt_routing(cfg, log_step, core_power=None):

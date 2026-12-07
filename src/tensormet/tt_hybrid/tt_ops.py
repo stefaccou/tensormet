@@ -54,9 +54,7 @@ MIN_BATCH_NNZ = 256
 # (diagnosable) step instead of inf → nan.
 MU_RATIO_MAX = 1e30
 
-# EXPERIMENTAL (--tt-log-chain): the NNZ passes run log-scaled sweeps from
-# experimental/tt_log_chain.py, for orders where x̂ leaves fp32's range.
-# None = off; else the epsilon those passes use.
+# Log-scaled NNZ passes (tt_log_chain.py); None = off, else their epsilon.
 _LOG_CHAIN_EPS = None
 
 
@@ -212,7 +210,7 @@ def factor_pass(idxs, vals, cores, factors, group, xf, batch_nnz, verbose=False,
     ``group=[mode]``.
     """
     if _LOG_CHAIN_EPS is not None:
-        from tensormet.experimental.tt_log_chain import log_factor_pass
+        from tensormet.tt_hybrid.tt_log_chain import log_factor_pass
         return log_factor_pass(idxs, vals, cores, factors, group, xf, batch_nnz,
                                verbose, desc, epsilon=_LOG_CHAIN_EPS)
     group = list(group)
@@ -236,7 +234,7 @@ def core_pass(idxs, vals, cores, factors, site, xf, batch_nnz, verbose=False, de
         Num_k[a, r, b] = Σ_p (x_p / x̂_p) · L_k[p, a] · A_k[i_k(p), r] · R_{k+1}[p, b]
     """
     if _LOG_CHAIN_EPS is not None:
-        from tensormet.experimental.tt_log_chain import log_core_pass
+        from tensormet.tt_hybrid.tt_log_chain import log_core_pass
         return log_core_pass(idxs, vals, cores, factors, site, xf, batch_nnz,
                              verbose, desc, epsilon=_LOG_CHAIN_EPS)
     num = cp.zeros_like(cores[site])
@@ -257,7 +255,7 @@ def core_pass(idxs, vals, cores, factors, site, xf, batch_nnz, verbose=False, de
 def error_pass(idxs, vals, cores, factors, xf, batch_nnz, epsilon, verbose=False, desc=None):
     """``(Σ_nnz [x log(x/x̂) − x + x̂], Σ_nnz x̂, Σ_nnz x)`` as 0-d arrays."""
     if _LOG_CHAIN_EPS is not None:
-        from tensormet.experimental.tt_log_chain import log_error_pass
+        from tensormet.tt_hybrid.tt_log_chain import log_error_pass
         return log_error_pass(idxs, vals, cores, factors, xf, batch_nnz, epsilon,
                               verbose, desc)
     n_modes = len(idxs)

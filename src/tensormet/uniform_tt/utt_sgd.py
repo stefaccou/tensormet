@@ -153,8 +153,8 @@ class SGDUTTModel(SGDModelBase):
         return chain_values(expand_uniform(core, self.order), rows, torch)
 
     def log_predict_from(self, core, factors, indices: torch.Tensor) -> torch.Tensor:
-        """log x̂ (float64) at ``indices``, rescaled chain (EXPERIMENTAL, --sgd-log-loss)."""
-        from tensormet.experimental.sgd_log_loss import log_chain_values
+        """log x̂ (float64) at ``indices``, rescaled chain (sgd_log_loss.py)."""
+        from tensormet.sgd.sgd_log_loss import log_chain_values
         A = factors[0]
         return log_chain_values(expand_uniform(core, self.order), [A[indices[m]] for m in range(self.order)])
 
@@ -186,7 +186,8 @@ class SGDUTTModel(SGDModelBase):
         with torch.no_grad():
             compact, factors = self.nonneg_views()
             A = factors[0].detach().cpu().numpy()
-            return [x.detach().cpu().numpy() for x in compact], [A.copy() for _ in factors]
+            # One array for all modes: saved files then hold A once.
+            return [x.detach().cpu().numpy() for x in compact], [A] * len(factors)
 
 
 __all__ = ["SGDUTTModel"]
