@@ -152,6 +152,12 @@ class SGDUTTModel(SGDModelBase):
         rows = [A[indices[m]] for m in range(self.order)]
         return chain_values(expand_uniform(core, self.order), rows, torch)
 
+    def log_predict_from(self, core, factors, indices: torch.Tensor) -> torch.Tensor:
+        """log x̂ (float64) at ``indices``, rescaled chain (EXPERIMENTAL, --sgd-log-loss)."""
+        from tensormet.experimental.sgd_log_loss import log_chain_values
+        A = factors[0]
+        return log_chain_values(expand_uniform(core, self.order), [A[indices[m]] for m in range(self.order)])
+
     def total_sum_from(self, core, factors) -> torch.Tensor:
         C, alpha, omega = core
         return _sum_all(C, alpha, omega, factors[0], self.order).to(C.dtype)

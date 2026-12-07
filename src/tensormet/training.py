@@ -54,6 +54,12 @@ def check_run_config(cfg, tensor):
     if e.tt_core_init != "random" and e.decomposition not in ("tt", "utt"):
         raise ValueError(f"--tt-core-init {e.tt_core_init} needs decomposition 'tt' or "
                          f"'utt'; got {e.decomposition!r}")
+    if e.tt_log_chain and (e.decomposition != "tt" or sgd):
+        raise ValueError(f"--tt-log-chain needs decomposition 'tt' and solver 'mu'; got "
+                         f"{e.decomposition!r} / {e.solver!r}")
+    if e.sgd_log_loss and (not sgd or e.divergence != "kl" or e.decomposition not in ("tt", "utt")):
+        raise ValueError(f"--sgd-log-loss needs solver 'sgd', divergence 'kl' and decomposition "
+                         f"'tt' or 'utt'; got {e.solver!r} / {e.divergence!r} / {e.decomposition!r}")
     if e.svd_fill < 0 or (e.svd_fill and e.init != "svd_stream"):
         raise ValueError(f"--svd-fill {e.svd_fill} needs a value >= 0 and --init svd_stream; "
                          f"got init {e.init!r}")

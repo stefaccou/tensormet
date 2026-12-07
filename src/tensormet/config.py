@@ -185,6 +185,12 @@ class ExperimentConfig:
     # tt/utt only (EXPERIMENTAL): "random" | "markov" (cores built from the data,
     # experimental/tt_markov_init.py). Part of the resume check, not of the stem.
     tt_core_init: str = "random"
+    # tt + mu only (EXPERIMENTAL): log-scaled NNZ passes (experimental/tt_log_chain.py),
+    # for orders where x̂ underflows fp32. Part of the resume check, not of the stem.
+    tt_log_chain: bool = False
+    # sgd + kl + tt/utt only (EXPERIMENTAL): KL from log x̂ with MU's relative floor instead of
+    # x̂ + ε (experimental/sgd_log_loss.py). Part of the resume check, not of the stem.
+    sgd_log_loss: bool = False
     # EXPERIMENTAL binary Tucker (experimental/binary/README.md): None | "factors" | "both".
     # Its other knobs are TENSORMET_BINARY_* environment variables, recorded in the run name.
     binary: Optional[str] = None
@@ -390,6 +396,10 @@ class RunConfig:
                     old_exp.get("init") == self.exp.init and
                     old_exp.get("tt_core_init", "random") ==
                     getattr(self.exp, "tt_core_init", "random") and
+                    bool(old_exp.get("tt_log_chain", False)) ==
+                    bool(getattr(self.exp, "tt_log_chain", False)) and
+                    bool(old_exp.get("sgd_log_loss", False)) ==
+                    bool(getattr(self.exp, "sgd_log_loss", False)) and
                     float(old_exp.get("svd_fill") or 0.0) ==
                     float(getattr(self.exp, "svd_fill", 0.0)) and
                     (old_exp.get("svd_rotate") or "none") ==

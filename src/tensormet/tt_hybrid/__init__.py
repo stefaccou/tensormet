@@ -14,6 +14,7 @@ _SUBMODULE_BY_NAME = {
     "core_shapes": "tt_chain",
     "contract": "tt_chain",
     "to_dense_core": "tt_chain",
+    "initialize_tt_factors": "tt_ops",
     "initialize_tucker_tt": "tt_ops",
     "estimate_batch_nnz_tt": "tt_ops",
     "tt_sum_all_entries": "tt_ops",

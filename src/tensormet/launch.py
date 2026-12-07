@@ -440,7 +440,9 @@ def launch_nnt_decomposition(cfg):
 
         last_fitness = fitness_scores[-1] if fitness_scores else None
         if isinstance(last_fitness, dict):
-            final_fitness = float(last_fitness[tucker_decomp_info["sem_primary_key"]])
+            # Missing when the last sem check failed (e.g. NaN factors): record None.
+            _primary = last_fitness.get(tucker_decomp_info["sem_primary_key"])
+            final_fitness = float(_primary) if _primary is not None else None
             final_fitness_full = last_fitness
         else:
             final_fitness = float(last_fitness) if last_fitness is not None else None

@@ -542,14 +542,14 @@ def initialize_uniform_tt(sparse_tensor, shape, rank, modes, init, random_state,
                           core_init="random"):
     """Initialize ``([C, alpha, omega], factors)``; every factor is the same matrix.
 
-    The factor comes from TT's own init (``initialize_tucker_tt``: same random /
+    The factor comes from TT's own factor init (``initialize_tt_factors``: same random /
     SVD handling, same dtype as the data, ℓ1-normalized columns); mode 0's is
     shared by every mode. C ~ U[0.01, 1.01], α, ω ~ U[0.9, 1.1] in that dtype;
     then the gauge, then α and ω scaled so that Σ_all x̂ = Σ x.
     ``core_init="markov"`` builds [C, α, ω] from the data instead
     (experimental/tt_markov_init.py); gauge and rescale are the same.
     """
-    from tensormet.tt_hybrid.tt_ops import initialize_tucker_tt
+    from tensormet.tt_hybrid.tt_ops import initialize_tt_factors
 
     shape = tuple(int(s) for s in shape)
     n = len(shape)
@@ -562,9 +562,11 @@ def initialize_uniform_tt(sparse_tensor, shape, rank, modes, init, random_state,
     if isinstance(init, (tuple, list)) and len(init) == 2:
         compact, factors = init
         return [cp.asarray(x) for x in compact], [cp.asarray(f) for f in factors]
-    _tt_cores, factors = initialize_tucker_tt(
+    # Factors only: TT's own random cores would be thrown away, and their chain sum
+    # overflows at high order.
+    factors = initialize_tt_factors(
         sparse_tensor, shape, rank, modes, init, random_state,
-        tt_rank=tt_rank, thread_budget=thread_budget, epsilon=epsilon,
+        tl.check_random_state(random_state), thread_budget=thread_budget, epsilon=epsilon,
     )
     A = factors[0]
     dtype = A.dtype

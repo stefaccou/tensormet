@@ -470,6 +470,7 @@ class SGDSolver:
             micro_batch=e.sgd_micro_batch, eval_sample=e.sgd_eval_sample,
             resume_payload=payload, decomposition=e.decomposition, tt_rank=e.tt_rank,
             regauge_every=e.sgd_regauge_every, lr_schedule=schedule_settings(e),
+            log_loss=e.sgd_log_loss,
         )
         # Construction is the last silent stretch before the loop announces
         # itself, and on the sharded path it is where the collective gets

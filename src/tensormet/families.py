@@ -96,8 +96,19 @@ def _tt_initialize(tensor, shape, rank, modes, cfg, thread_budget):
                                 epsilon=e.epsilon, core_init=e.tt_core_init)
 
 
+def _tt_set_log_chain(cfg):
+    from tensormet.tt_hybrid.tt_ops import set_log_chain
+    set_log_chain(cfg.exp.tt_log_chain, cfg.exp.epsilon)
+
+
+def _tt_routing(cfg, log_step, core_power=None):
+    _tt_set_log_chain(cfg)
+    return _single_routing("tt")(cfg, log_step, core_power)
+
+
 def _tt_sharded_routing(sst, cfg, log_step, core_power=None):
     from tensormet.tt_hybrid.tt_routing import get_sharded_tt_update_routing_step
+    _tt_set_log_chain(cfg)
     return get_sharded_tt_update_routing_step(sst, divergence=cfg.exp.divergence,
                                               log_step=log_step)
 
@@ -244,7 +255,7 @@ FAMILIES = {
         container=_tucker_container, batch_nnz=None, list_core=False,
         check_resume=_no_resume_check),
     "tt": Family(
-        initialize=_tt_initialize, routing=_single_routing("tt"),
+        initialize=_tt_initialize, routing=_tt_routing,
         sharded_routing=_tt_sharded_routing, make_decomposition=_tt_decomposition,
         container=_list_container, batch_nnz=_tt_batch_nnz, list_core=True,
         check_resume=_tt_check_resume),

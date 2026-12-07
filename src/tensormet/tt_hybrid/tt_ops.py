@@ -54,6 +54,16 @@ MIN_BATCH_NNZ = 256
 # (diagnosable) step instead of inf → nan.
 MU_RATIO_MAX = 1e30
 
+# EXPERIMENTAL (--tt-log-chain): the NNZ passes run log-scaled sweeps from
+# experimental/tt_log_chain.py, for orders where x̂ leaves fp32's range.
+# None = off; else the epsilon those passes use.
+_LOG_CHAIN_EPS = None
+
+
+def set_log_chain(on, epsilon=1e-12):
+    global _LOG_CHAIN_EPS
+    _LOG_CHAIN_EPS = float(epsilon) if on else None
+
 
 def _quantize_batch(n):
     """Round ``n`` down to ~1/32 resolution, so repeated estimates return the
@@ -201,6 +211,10 @@ def factor_pass(idxs, vals, cores, factors, group, xf, batch_nnz, verbose=False,
     batch and reused for every site gradient. A single untied factor is
     ``group=[mode]``.
     """
+    if _LOG_CHAIN_EPS is not None:
+        from tensormet.experimental.tt_log_chain import log_factor_pass
+        return log_factor_pass(idxs, vals, cores, factors, group, xf, batch_nnz,
+                               verbose, desc, epsilon=_LOG_CHAIN_EPS)
     group = list(group)
     num = cp.zeros_like(factors[group[0]])
 
@@ -221,6 +235,10 @@ def core_pass(idxs, vals, cores, factors, site, xf, batch_nnz, verbose=False, de
 
         Num_k[a, r, b] = Σ_p (x_p / x̂_p) · L_k[p, a] · A_k[i_k(p), r] · R_{k+1}[p, b]
     """
+    if _LOG_CHAIN_EPS is not None:
+        from tensormet.experimental.tt_log_chain import log_core_pass
+        return log_core_pass(idxs, vals, cores, factors, site, xf, batch_nnz,
+                             verbose, desc, epsilon=_LOG_CHAIN_EPS)
     num = cp.zeros_like(cores[site])
 
     def _body(start, end):
@@ -238,6 +256,10 @@ def core_pass(idxs, vals, cores, factors, site, xf, batch_nnz, verbose=False, de
 
 def error_pass(idxs, vals, cores, factors, xf, batch_nnz, epsilon, verbose=False, desc=None):
     """``(Σ_nnz [x log(x/x̂) − x + x̂], Σ_nnz x̂, Σ_nnz x)`` as 0-d arrays."""
+    if _LOG_CHAIN_EPS is not None:
+        from tensormet.experimental.tt_log_chain import log_error_pass
+        return log_error_pass(idxs, vals, cores, factors, xf, batch_nnz, epsilon,
+                              verbose, desc)
     n_modes = len(idxs)
     x_nz = cp.clip(cp.asarray(vals), a_min=epsilon, a_max=None)
     kl_pos = cp.asarray(0.0, dtype=factors[0].dtype)
@@ -430,6 +452,33 @@ def tt_kl_compute_errors(vec_tensor, shape, core, factors,
 # Initialization
 # ---------------------------------------------------------------------------
 
+def initialize_tt_factors(sparse_tensor, shape, rank, modes, init, random_state, rng,
+                          thread_budget=None, epsilon=1e-12):
+    """Factors only, ℓ1-normalized columns (see ``initialize_tucker_tt``).
+
+    ``rng`` is the caller's generator: random factors draw from it first, so
+    ``initialize_tucker_tt`` keeps its draw order.
+    """
+    from tensormet.sparse_ops import initialize_nonnegative_tucker
+
+    if init == "random":
+        factors = [tl.tensor(rng.random_sample((shape[m], rank[i])), **tl.context(sparse_tensor))
+                   for i, m in enumerate(modes)]
+    elif isinstance(init, str) and "svd" in init:
+        _core, factors = initialize_nonnegative_tucker(
+            sparse_tensor, shape, rank, modes, init, random_state,
+            thread_budget=thread_budget, with_core=False,
+        )
+    else:
+        raise ValueError(
+            f"TT init must be 'random', an svd variant, or a (tt_cores, factors) "
+            f"tuple; got {init!r}"
+        )
+    factors = [cp.clip(cp.abs(cp.asarray(f)), a_min=1e-30, a_max=None) for f in factors]
+    return [f / cp.clip(cp.sum(f, axis=0, keepdims=True), a_min=epsilon, a_max=None)
+            for f in factors]
+
+
 def initialize_tucker_tt(sparse_tensor, shape, rank, modes, init, random_state,
                          tt_rank=100, thread_budget=None, epsilon=1e-12,
                          core_init="random"):
@@ -452,31 +501,14 @@ def initialize_tucker_tt(sparse_tensor, shape, rank, modes, init, random_state,
     (tt_cores, factors) : (list of (ρ_k, R_k, ρ_{k+1}) CuPy arrays,
                            list of (I_n, R_n) CuPy arrays)
     """
-    from tensormet.sparse_ops import initialize_nonnegative_tucker
-
     rank = [int(r) for r in rank]
     rng = tl.check_random_state(random_state)
 
     if isinstance(init, (tuple, list)) and len(init) == 2:
         tt_cores, factors = init
         return [cp.asarray(C) for C in tt_cores], [cp.asarray(f) for f in factors]
-    if init == "random":
-        factors = [tl.tensor(rng.random_sample((shape[m], rank[i])), **tl.context(sparse_tensor))
-                   for i, m in enumerate(modes)]
-    elif isinstance(init, str) and "svd" in init:
-        _core, factors = initialize_nonnegative_tucker(
-            sparse_tensor, shape, rank, modes, init, random_state,
-            thread_budget=thread_budget, with_core=False,
-        )
-    else:
-        raise ValueError(
-            f"TT init must be 'random', an svd variant, or a (tt_cores, factors) "
-            f"tuple; got {init!r}"
-        )
-
-    factors = [cp.clip(cp.abs(cp.asarray(f)), a_min=1e-30, a_max=None) for f in factors]
-    factors = [f / cp.clip(cp.sum(f, axis=0, keepdims=True), a_min=epsilon, a_max=None)
-               for f in factors]
+    factors = initialize_tt_factors(sparse_tensor, shape, rank, modes, init, random_state,
+                                    rng, thread_budget=thread_budget, epsilon=epsilon)
     dtype = factors[0].dtype
     if core_init == "markov":
         import time
@@ -508,6 +540,7 @@ __all__ = [
     "bond_dims",
     "core_shapes",
     "estimate_batch_nnz_tt",
+    "initialize_tt_factors",
     "initialize_tucker_tt",
     "tt_kl_compute_errors",
     "tt_kl_core_update",

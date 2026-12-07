@@ -133,6 +133,15 @@ def _entry_terms(x, x_hat, divergence, masked, eps=_EPS):
     raise ValueError(f"divergence must be 'kl' or 'fr', got {divergence!r}")
 
 
+def _model_terms(model, core, factors, indices, x, divergence, masked, eps):
+    """Per-entry terms of the entries ``indices``. With ``model.log_loss`` (EXPERIMENTAL,
+    --sgd-log-loss) from log x̂ with MU's relative floor, experimental/sgd_log_loss.py."""
+    if getattr(model, "log_loss", False):
+        from tensormet.experimental.sgd_log_loss import log_entry_terms
+        return log_entry_terms(model, core, factors, indices, x, masked, eps)
+    return _entry_terms(x, model.predict_from(core, factors, indices), divergence, masked, eps)
+
+
 def sampled_loss(x, x_hat, scale, divergence, masked, eps=_EPS):
     """The sampled (nnz) half of the objective, rescaled to full-tensor scale
     (``scale`` = nnz / batch). A plain sum over entries, so splitting them
@@ -145,8 +154,8 @@ def nnz_term_sum(model, core, factors, indices, values, divergence, masked, chun
     """Σ of the per-entry terms over the given entries, ``chunk`` at a time (0-d)."""
     acc = values.new_zeros(())
     for s in range(0, values.shape[0], chunk):
-        x_hat = model.predict_from(core, factors, indices[:, s:s + chunk])
-        acc = acc + _entry_terms(values[s:s + chunk], x_hat, divergence, masked, eps).sum()
+        acc = acc + _model_terms(model, core, factors, indices[:, s:s + chunk],
+                                 values[s:s + chunk], divergence, masked, eps).sum()
     return acc
 
 
@@ -272,9 +281,9 @@ class GradStepper:
             # One chunk: one graph from the raw parameters, one backward.
             lo, hi = self._slices[0]
             sel = batch[lo:hi]
-            x_hat = model.predict_from(core, factors, self.indices[:, sel])
-            loss = sampled_loss(self.values[sel], x_hat, self.scale,
-                                self.divergence, self.masked, eps=self.eps)
+            loss = self.scale * _model_terms(model, core, factors, self.indices[:, sel],
+                                             self.values[sel], self.divergence, self.masked,
+                                             self.eps).sum()
             if self.include_zero_term:
                 loss = loss + zero_entry_term(model, self.divergence,
                                               views=(core, factors))
@@ -299,10 +308,9 @@ class GradStepper:
 
         for lo, hi in self._slices:
             sel = batch[lo:hi]
-            x_hat = model.predict_from(core_l, factors_l, self.indices[:, sel])
-            loss = sampled_loss(self.values[sel], x_hat, self.scale,
-                                self.divergence, self.masked,
-                                eps=self.eps) / self.norm_const
+            loss = self.scale * _model_terms(model, core_l, factors_l, self.indices[:, sel],
+                                             self.values[sel], self.divergence, self.masked,
+                                             self.eps).sum() / self.norm_const
             loss.backward()
         if self.include_zero_term:
             z = zero_entry_term(model, self.divergence,

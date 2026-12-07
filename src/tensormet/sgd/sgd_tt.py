@@ -179,6 +179,11 @@ class SGDTTModel(SGDModelBase):
         rows = [factors[m][indices[m]] for m in range(self.order)]
         return chain_values(cores, rows, torch)
 
+    def log_predict_from(self, cores, factors, indices: torch.Tensor) -> torch.Tensor:
+        """log x̂ (float64) at ``indices``, rescaled chain (EXPERIMENTAL, --sgd-log-loss)."""
+        from tensormet.experimental.sgd_log_loss import log_chain_values
+        return log_chain_values(cores, [factors[m][indices[m]] for m in range(self.order)])
+
     @staticmethod
     def _sum_all(cores, factors) -> torch.Tensor:
         sums = [f.sum(dim=0, dtype=torch.float64)[None, :] for f in factors]

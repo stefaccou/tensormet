@@ -166,6 +166,7 @@ class SGDTrainer:
         tt_rank: Optional[int] = None,
         regauge_every: int = 1,
         lr_schedule: Optional[dict] = None,
+        log_loss: bool = False,
     ):
         self.steps_per_iteration = check_common_args(objective, steps_per_iteration)
         if divergence not in ("kl", "fr"):
@@ -199,6 +200,13 @@ class SGDTrainer:
             )
             for dev in self.devices
         ]
+        if log_loss:
+            # EXPERIMENTAL (--sgd-log-loss): KL terms from log x̂ with MU's relative floor,
+            # in the step and in every error (sgd_step._model_terms).
+            if divergence != "kl" or not hasattr(self._models[0], "log_predict_from"):
+                raise ValueError("log_loss needs divergence 'kl' and decomposition 'tt' or 'utt'.")
+            for m in self._models:
+                m.log_loss = True
         self.master = self._models[0]
         self.replicas = self._models[1:]
         if n_shards > 1:

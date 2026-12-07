@@ -441,6 +441,16 @@ def parse_run_config(argv: Optional[List[str]] = None) -> RunConfig:
                              "(default): uniform draws. 'markov': built from the data as a "
                              "class-Markov chain over the factor columns, so the same factors "
                              "give the same cores (pair with --init svd_stream).")
+    parser.add_argument("--tt-log-chain", type=_parse_bool, dest="tt_log_chain", default=None,
+                        help="tt + solver mu only (EXPERIMENTAL, experimental/tt_log_chain.py): "
+                             "compute x̂ and the MU ratios from log-scaled chain sweeps, so "
+                             "high-order models (x̂ below fp32's range) don't overflow. "
+                             "Default f.")
+    parser.add_argument("--sgd-log-loss", type=_parse_bool, dest="sgd_log_loss", default=None,
+                        help="solver sgd + kl + tt/utt only (EXPERIMENTAL, "
+                             "experimental/sgd_log_loss.py): KL from log x̂ with MU's relative "
+                             "floor instead of x̂ + 1e-12, so entries with tiny x̂ (10-grams) "
+                             "still pull. Default f.")
     parser.add_argument("--utt-core-power", type=_parse_utt_core_power, dest="utt_core_power",
                         default=None,
                         help="UTT only: exponent of the shared-core MU step (default 1 = undamped; "
@@ -527,7 +537,7 @@ def parse_run_config(argv: Optional[List[str]] = None) -> RunConfig:
                   "shared_factors", "subsample_frac", "max_nnz", "objective",
                   "decomposition", "cp_inner_iters", "cp_scooch_kappa", "tt_rank",
                   "utt_core_power", "svd_power_iter", "svd_oversampling", "svd_fill",
-                  "svd_rotate", "tt_core_init",
+                  "svd_rotate", "tt_core_init", "tt_log_chain", "sgd_log_loss",
                   "binary", "solver", "sgd_lr", "sgd_batch_size",
                   "sgd_parametrization", "sgd_steps_per_iteration", "sgd_warm_start",
                   "sgd_regauge_every", "sgd_micro_batch",
